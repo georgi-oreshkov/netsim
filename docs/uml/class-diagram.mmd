@@ -1,0 +1,487 @@
+---
+title: NetSim (тема 57) - UML class diagram
+---
+classDiagram
+    direction TB
+
+    %% ───────────── core: model (plain C++20, no Qt) ─────────────
+    class DeviceType {
+        <<enumeration>>
+        Router
+        Switch
+        Hub
+        Server
+        Workstation
+    }
+    class DeviceStatus {
+        <<enumeration>>
+        Up
+        Down
+    }
+
+    class NetworkDevice {
+        <<abstract>>
+        -int id_
+        -string name_
+        -string ip_
+        -string mac_
+        -DeviceStatus status_
+        -double x_
+        -double y_
+        #NetworkDevice(id, name, ip, mac, x, y)
+        #hostDecision(Packet, int fromDeviceId, vector~int~ neighbourIds) PacketDecision
+        #NetworkDevice(const NetworkDevice&)
+        #NetworkDevice(NetworkDevice&&) noexcept
+        #operator=(const NetworkDevice&) NetworkDevice&
+        #operator=(NetworkDevice&&) noexcept NetworkDevice&
+        +~NetworkDevice() virtual
+        +type()* DeviceType
+        +clone()* unique_ptr~NetworkDevice~
+        +handlePacket(Packet, int fromDeviceId, vector~int~ neighbourIds)* PacketDecision
+        +setRoutingTable(map~string,int~) virtual, no-op
+        +id() int
+        +name() string
+        +ip() string
+        +mac() string
+        +status() DeviceStatus
+        +x() double
+        +y() double
+        +setId(int)
+        +setName(string)
+        +setIp(string) throws invalid_argument
+        +setMac(string) throws invalid_argument
+        +setStatus(DeviceStatus)
+        +setPosition(double, double)
+    }
+    note for NetworkDevice "free functions:<br/>operator==(a, b) compares MACs<br/>operator<<(ostream&, device)<br/>toString(DeviceType), deviceTypeFromString()"
+
+    class Router {
+        <<final>>
+        -map~string,int~ routes_
+        +type() DeviceType
+        +clone() unique_ptr~NetworkDevice~
+        +handlePacket(...) PacketDecision
+        +setRoutingTable(map~string,int~)
+    }
+    class Switch {
+        <<final>>
+        -map~string,int~ macTable_
+        +type() DeviceType
+        +clone() unique_ptr~NetworkDevice~
+        +handlePacket(...) PacketDecision
+    }
+    class Hub {
+        <<final>>
+        +type() DeviceType
+        +clone() unique_ptr~NetworkDevice~
+        +handlePacket(...) PacketDecision
+    }
+    class Server {
+        <<final>>
+        -int requestsServed_
+        +type() DeviceType
+        +clone() unique_ptr~NetworkDevice~
+        +handlePacket(...) PacketDecision
+        +requestsServed() int
+    }
+    class Workstation {
+        <<final>>
+        +type() DeviceType
+        +clone() unique_ptr~NetworkDevice~
+        +handlePacket(...) PacketDecision
+    }
+    NetworkDevice <|-- Router
+    NetworkDevice <|-- Switch
+    NetworkDevice <|-- Hub
+    NetworkDevice <|-- Server
+    NetworkDevice <|-- Workstation
+    NetworkDevice --> DeviceType
+    NetworkDevice --> DeviceStatus
+
+    class Link {
+        -int id_
+        -weak_ptr~NetworkDevice~ a_
+        -weak_ptr~NetworkDevice~ b_
+        +Link(id, shared_ptr a, shared_ptr b) throws invalid_argument
+        +id() int
+        +deviceA() shared_ptr~NetworkDevice~
+        +deviceB() shared_ptr~NetworkDevice~
+        +connects(int deviceId) bool
+    }
+
+    class DeviceProperties {
+        <<struct>>
+        +string name
+        +string ip
+        +string mac
+        +DeviceStatus status
+    }
+
+    class Network {
+        -vector~shared_ptr~NetworkDevice~~ devices_
+        -vector~shared_ptr~Link~~ links_
+        -int nextDeviceId_
+        -int nextLinkId_
+        -mutex mutex_
+        +addDevice(DevicePtr)
+        +removeDevice(int) DevicePtr
+        +addLink(LinkPtr)
+        +removeLink(int) LinkPtr
+        +moveDevice(int, double, double)
+        +updateDevice(int, DeviceProperties)
+        +clear()
+        +devices() vector~DevicePtr~
+        +links() vector~LinkPtr~
+        +linksOf(int) vector~LinkPtr~
+        +hasLinkBetween(int, int) bool
+        +clashesWith(NetworkDevice) bool
+        +findById(int) DevicePtr
+        +cloneOf(int) unique_ptr~NetworkDevice~
+        +findByIp(string) DevicePtr
+        +findByMac(string) DevicePtr
+        +filterByType(DeviceType) vector~DevicePtr~
+        +sortedByName() vector~DevicePtr~
+        +nextDeviceId() int
+        +nextLinkId() int
+        +withLock(F f) template
+    }
+    Network "1" *-- "*" NetworkDevice : owns (shared_ptr)
+    Network "1" *-- "*" Link : owns (shared_ptr)
+    Link "*" --> "2" NetworkDevice : weak_ptr
+    Network ..> DeviceProperties
+
+    class Packet {
+        <<struct>>
+        +int id
+        +int originId
+        +int srcDeviceId
+        +int dstDeviceId
+        +string srcIp
+        +string dstIp
+        +string srcMac
+        +string dstMac
+        +int currentDeviceId
+        +int previousDeviceId
+        +int ttl = 16
+        +PacketKind kind
+        +int hops
+    }
+    class PacketKind {
+        <<enumeration>>
+        Data
+        EchoRequest
+        EchoReply
+    }
+    Packet *-- PacketKind
+    class PacketDecision {
+        <<struct>>
+        +Action action
+        +vector~int~ nextHops
+        +forward(vector~int~)$ PacketDecision
+        +deliver()$ PacketDecision
+        +drop()$ PacketDecision
+        +ignore()$ PacketDecision
+    }
+    class Action {
+        <<enumeration>>
+        Forward
+        Deliver
+        Drop
+        Ignore
+    }
+    PacketDecision *-- Action
+    NetworkDevice ..> Packet : reads
+    NetworkDevice ..> PacketDecision : returns
+
+    class DeviceFactory {
+        <<functions>>
+        +makeDevice(DeviceType, id, name, ip, mac, x, y)$ unique_ptr~NetworkDevice~
+    }
+    DeviceFactory ..> NetworkDevice : creates subclass
+
+    class Routing {
+        <<functions>>
+        +buildAdjacency(links)$ Adjacency
+        +computeRoutes(source, devices, adjacency)$ map~string,int~
+    }
+    class Validation {
+        <<functions>>
+        +isValidIp(string)$ bool
+        +isValidMac(string)$ bool
+        +requireValidIp(string)$
+        +requireValidMac(string)$
+        +macEquals(string, string)$ bool
+    }
+    NetworkDevice ..> Validation : constructor + setters
+
+    %% ───────────── core: commands (Command pattern) ─────────────
+    class Command {
+        <<interface>>
+        +~Command() virtual
+        +execute()*
+        +undo()*
+        +name()* string
+    }
+    class CommandHistory {
+        -vector~unique_ptr~Command~~ undoStack_
+        -vector~unique_ptr~Command~~ redoStack_
+        +function~void()~ onChanged
+        +execute(unique_ptr~Command~)
+        +undo()
+        +redo()
+        +canUndo() bool
+        +canRedo() bool
+        +undoText() string
+        +redoText() string
+        +clear()
+        -notify()
+    }
+    class AddDeviceCommand {
+        <<final>>
+        -Network& network_
+        -shared_ptr~NetworkDevice~ device_
+    }
+    class RemoveDeviceCommand {
+        <<final>>
+        -Network& network_
+        -int deviceId_
+        -shared_ptr~NetworkDevice~ removedDevice_
+        -vector~shared_ptr~Link~~ removedLinks_
+    }
+    class EditDeviceCommand {
+        <<final>>
+        -Network& network_
+        -int deviceId_
+        -DeviceProperties before_
+        -DeviceProperties after_
+    }
+    class MoveDeviceCommand {
+        <<final>>
+        -Network& network_
+        -int deviceId_
+        -double oldX_, oldY_, newX_, newY_
+    }
+    class AddLinkCommand {
+        <<final>>
+        -Network& network_
+        -shared_ptr~Link~ link_
+    }
+    class RemoveLinkCommand {
+        <<final>>
+        -Network& network_
+        -int linkId_
+        -shared_ptr~Link~ removed_
+    }
+    Command <|.. AddDeviceCommand
+    Command <|.. RemoveDeviceCommand
+    Command <|.. EditDeviceCommand
+    Command <|.. MoveDeviceCommand
+    Command <|.. AddLinkCommand
+    Command <|.. RemoveLinkCommand
+    CommandHistory "1" *-- "*" Command : undo/redo stacks (unique_ptr)
+    AddDeviceCommand --> Network
+    RemoveDeviceCommand --> Network
+    EditDeviceCommand --> Network
+    MoveDeviceCommand --> Network
+    AddLinkCommand --> Network
+    RemoveLinkCommand --> Network
+
+    %% ───────────── simulation (QtCore + std::thread) ─────────────
+    class NetworkSimulator {
+        <<QObject>>
+        -Network& network_
+        -thread thread_
+        -atomic~bool~ running_
+        -atomic~int~ tickMs_
+        -mutex requestsMutex_
+        -vector~Request~ requests_
+        -atomic~uint64_t~ sent_
+        -atomic~uint64_t~ delivered_
+        -atomic~uint64_t~ dropped_
+        -vector~Packet~ inFlight_
+        -int nextPacketId_
+        -unordered_set~int~ deliveredOrigins_
+        +kMaxInFlight = 300$
+        +NetworkSimulator(Network&, QObject* parent)
+        +start()
+        +stop()
+        +isRunning() bool
+        +setTickMs(int)
+        +tickMs() int
+        +sendPacket(int fromDeviceId, int toDeviceId, PacketKind kind)
+        +canSend(DeviceType)$ bool
+        +canReceive(DeviceType)$ bool
+        +packetsSent() uint64_t
+        +packetsDelivered() uint64_t
+        +packetsDropped() uint64_t
+        -run()
+        -tick()
+        -createPackets(byId)
+        -launch(from, to, kind, hopsSoFar)
+        packetMoved(packetId, from, to, kind) signal
+        pingReplied(requesterId, responderId, hops) signal
+        packetDelivered(packetId, deviceId) signal
+        packetDropped(packetId, deviceId) signal
+        statsChanged(sent, delivered, dropped) signal
+    }
+    NetworkSimulator --> Network : withLock() per tick
+    NetworkSimulator "1" *-- "*" Packet : in flight
+    NetworkSimulator ..> Routing : routes each tick
+    NetworkSimulator ..> PacketDecision
+
+    %% ───────────── persistence (QtSql) ─────────────
+    class Database {
+        -QString filePath_
+        -QString connectionName_
+        +Database(QString filePath)
+        +~Database()
+        +Database(const Database&) = delete
+        +open() throws runtime_error
+        +createSchema()
+        +handle() QSqlDatabase
+        +filePath() QString
+    }
+    class ProjectRepository {
+        -Database& database_
+        +createProject(QString) int
+        +projects() QList~ProjectInfo~
+        +createTopology(int projectId, QString) int
+        +topologies(int projectId) QList~TopologyInfo~
+        +saveTopology(int, const Network&)
+        +loadTopology(int, Network&)
+    }
+    class ProjectInfo {
+        <<struct>>
+        +int id
+        +QString name
+    }
+    class TopologyInfo {
+        <<struct>>
+        +int id
+        +int projectId
+        +QString name
+    }
+    ProjectRepository --> Database
+    ProjectRepository ..> Network : save / load
+    ProjectRepository ..> DeviceFactory : rows to objects
+    ProjectRepository ..> ProjectInfo
+    ProjectRepository ..> TopologyInfo
+
+    %% ───────────── gui (Qt Widgets, Graphics View) ─────────────
+    class MainWindow {
+        <<QMainWindow>>
+        -Network network_
+        -CommandHistory history_
+        -Database database_
+        -ProjectRepository repository_
+        -unique_ptr~NetworkSimulator~ simulator_
+        -TopologyScene* scene_
+        -QGraphicsView* view_
+        -QLineEdit* searchBox_
+        -QStringListModel* searchModel_
+        -QComboBox* typeFilter_
+        -QLabel* statsLabel_
+        -int copiedDeviceId_
+        -int currentTopologyId_
+        -QString currentTopologyName_
+        -createActions()
+        -updateSearchCompletions()
+        -addDevice(DeviceType)
+        -deleteSelected()
+        -copySelected()
+        -paste()
+        -search()
+        -applyTypeFilter()
+        -editDevice(int)
+        -saveTopology()
+        -chooseSaveTarget() bool
+        -openTopology()
+        -updateTitle()
+        -openDatabase()
+        -updateActions()
+        -viewCenter() QPointF
+        -ping(int from, int to)
+        -connectDevices(int a, int b)
+        -execute(unique_ptr~Command~)
+        -clearPacketsLater()
+    }
+    class TopologyScene {
+        <<QGraphicsScene>>
+        -Network& network_
+        -CommandHistory& history_
+        -Mode mode_ (Select, Connect, Ping)
+        -QHash~int,DeviceItem*~ deviceItems_
+        -QHash~int,LinkItem*~ linkItems_
+        -QHash~int,PacketItem*~ packetItems_
+        -DeviceItem* pendingLinkStart_
+        -int packetTravelMs_
+        +setMode(Mode)
+        +setPacketTravelMs(int)
+        +syncFromNetwork()
+        +deviceItem(int) DeviceItem*
+        +moveDevice(int, QPointF from, QPointF to)
+        +requestEdit(int)
+        +onPacketMoved(packetId, from, to, kind) slot
+        +onPacketFinished(packetId) slot
+        +clearPackets() slot
+        #mousePressEvent()
+        editDeviceRequested(int) signal
+        pingRequested(from, to) signal
+        linkRequested(a, b) signal
+    }
+    class DeviceItem {
+        <<QGraphicsItem>>
+        -weak_ptr~NetworkDevice~ device_
+        -int deviceId_
+        -QList~LinkItem*~ links_
+        -QPointF pressPos_
+        +deviceId() int
+        +addLink(LinkItem*)
+        +paint()
+        #itemChange()
+        #mousePressEvent()
+        #mouseReleaseEvent()
+        #mouseDoubleClickEvent()
+    }
+    class LinkItem {
+        <<QGraphicsLineItem>>
+        -int linkId_
+        -DeviceItem* a_
+        -DeviceItem* b_
+        +linkId() int
+        +deviceA() DeviceItem*
+        +deviceB() DeviceItem*
+        +updatePosition()
+    }
+    class PacketItem {
+        <<QGraphicsEllipseItem>>
+        -QVariantAnimation animation_
+        +PacketItem(int kind)
+        +travel(QPointF from, QPointF to, int ms)
+    }
+    class DevicePropertiesDialog {
+        <<QDialog>>
+        -QLineEdit* name_, ip_, mac_
+        -QComboBox* status_
+        +name() QString
+        +ip() QString
+        +mac() QString
+        +status() DeviceStatus
+        +accept() validates
+    }
+    MainWindow *-- Network
+    MainWindow *-- CommandHistory
+    MainWindow *-- Database
+    MainWindow *-- ProjectRepository
+    MainWindow *-- NetworkSimulator
+    MainWindow *-- TopologyScene
+    MainWindow ..> DevicePropertiesDialog : opens
+    MainWindow ..> Command : creates
+    TopologyScene --> Network
+    TopologyScene --> CommandHistory
+    TopologyScene *-- DeviceItem
+    TopologyScene *-- LinkItem
+    TopologyScene *-- PacketItem
+    LinkItem --> "2" DeviceItem
+    DeviceItem ..> NetworkDevice : weak_ptr
+    NetworkSimulator ..> TopologyScene : Qt signals (queued)
